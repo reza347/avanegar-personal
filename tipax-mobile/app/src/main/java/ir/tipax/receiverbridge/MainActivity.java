@@ -214,10 +214,10 @@ public class MainActivity extends Activity {
     }catch(Exception e){dialog("خطا",e.getMessage());}
   }
   void report(){init("گزارش پیامک‌ها");JSONObject all=status();int ok=0,fail=0,pending=0;
-    for(String key:all.keySet()){JSONObject s=all.optJSONObject(key);if(s==null)continue;String st=s.optString("status");
+    for(java.util.Iterator<String> it=all.keys();it.hasNext();){String key=it.next();JSONObject s=all.optJSONObject(key);if(s==null)continue;String st=s.optString("status");
       if("ارسال شد".equals(st))ok++;else if("ناموفق".equals(st))fail++;else pending++;}
     LinearLayout stats=card(body);add(stats,label("ارسال‌شده: "+ok+"   ناموفق: "+fail+"   در انتظار: "+pending,16,true,DARK));
-    for(String key:all.keySet()){JSONObject s=all.optJSONObject(key);if(s==null)continue;
+    for(java.util.Iterator<String> it=all.keys();it.hasNext();){String key=it.next();JSONObject s=all.optJSONObject(key);if(s==null)continue;
       LinearLayout c=card(body);add(c,label(s.optString("name")+" | "+s.optString("phone"),14,true,DARK));
       add(c,label(s.optString("status")+(s.optBoolean("delivered")?" | تحویل به شبکه تأیید شد":""),12,false,Color.DKGRAY));
     }
