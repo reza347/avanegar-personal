@@ -148,9 +148,10 @@ public class MainActivity extends Activity {
   String makeKey(JSONObject j,JSONObject r){return j.optString("id")+"_"+r.optString("phone");}
   void confirmSms(){if(currentJob<0)return;JSONObject j=job(currentJob);if(j==null)return;
     String text=messageField==null?"":messageField.getText().toString().trim();
-    if(text.isEmpty()||selected.isEmpty()){toast("متن پیام و گیرنده‌های انتخاب‌شده را مشخص کن");return;}
+    int allowed=0;JSONArray filtered=j.optJSONArray("recipients");if(filtered!=null)for(Integer i:selected){JSONObject r=filtered.optJSONObject(i);if(r!=null&&("همه تاریخ‌ها".equals(chosenDate)||chosenDate.equals(r.optString("date"))))allowed++;}
+    if(text.isEmpty()||allowed==0){toast("متن پیام و گیرنده‌های تاریخ انتخابی را مشخص کن");return;}
     SyncCore.prefs(this).edit().putString("last_message",text).apply();
-    new AlertDialog.Builder(this).setTitle("تأیید ارسال واقعی").setMessage("برای "+selected.size()+" گیرنده پیامک از سیم‌کارت گوشی ارسال شود؟ هزینه اپراتور اعمال می‌شود.")
+    final int filteredCount=allowed;new AlertDialog.Builder(this).setTitle("تأیید ارسال واقعی").setMessage("برای "+filteredCount+" گیرنده تاریخ انتخابی پیامک از سیم‌کارت گوشی ارسال شود؟ هزینه اپراتور اعمال می‌شود.")
       .setPositiveButton("ارسال", (d,w)->{if(checkSelfPermission(Manifest.permission.SEND_SMS)!=PackageManager.PERMISSION_GRANTED)
         requestPermissions(new String[]{Manifest.permission.SEND_SMS},REQ_SMS);else sendSms();})
       .setNegativeButton("انصراف",null).show();
@@ -159,7 +160,7 @@ public class MainActivity extends Activity {
     String text=SyncCore.prefs(this).getString("last_message","");ArrayList<Integer> target=new ArrayList<>(selected);
     java.util.Collections.sort(target);SmsManager manager=SmsManager.getDefault();
     JSONObject statuses=status();int scheduled=0;
-    for(Integer n:target){JSONObject r=rec.optJSONObject(n);if(r==null)continue;String phone=r.optString("phone","");
+    for(Integer n:target){JSONObject r=rec.optJSONObject(n);if(r==null)continue;if(!"همه تاریخ‌ها".equals(chosenDate)&&!chosenDate.equals(r.optString("date")))continue;String phone=r.optString("phone","");
       if(!phone.matches("[+]?[0-9]{10,15}"))continue;
       String key=makeKey(j,r);JSONObject prior=statuses.optJSONObject(key);
       if(prior!=null && ("ارسال شد".equals(prior.optString("status"))||"در حال ارسال".equals(prior.optString("status"))))continue;
