@@ -31,24 +31,78 @@ public final class SyncCore {
     s=out.toString(); p.edit().putString("secret",s).apply(); return s;
   }
   static String base(Context c) {return prefs(c).getString("endpoint","https://adresyar.ir/sms/api/tipax_bridge.php");}
-  static JSONObject call(Context c, JSONObject data) throws Exception {
-    URL url = new URL(base(c));
-    if (!"https".equalsIgnoreCase(url.getProtocol())) throw new IllegalArgumentException("اتصال فقط با HTTPS مجاز است");
-    HttpURLConnection x=(HttpURLConnection)url.openConnection();
-    x.setConnectTimeout(12000);x.setReadTimeout(20000);x.setRequestMethod("POST");x.setDoOutput(true);
-    x.setRequestProperty("Content-Type","application/json; charset=utf-8");
-    try {
-      byte[] b=data.toString().getBytes(StandardCharsets.UTF_8);
-      try(OutputStream o=x.getOutputStream()) {o.write(b);}
-      int status=x.getResponseCode();
-      InputStream raw=(status>=200 && status<300)?x.getInputStream():x.getErrorStream();
-      if (raw==null) throw new Exception("پاسخی از سرور دریافت نشد: "+status);
-      String result;try(InputStream is=raw) {result=new String(is.readAllBytes(),StandardCharsets.UTF_8);}
-      JSONObject parsed=new JSONObject(result);
-      if(status>=400 || !parsed.optBoolean("ok",false)) throw new Exception(parsed.optString("error","خطای سرور: "+status));
-      return parsed;
-    } finally {x.disconnect();}
+
+  static String serverError(String error,int status) {
+    String value=error==null?"":error.toLowerCase(java.util.Locale.ROOT);
+    if(status==404)return "آدرس سرویس ارتباطی تیپاکس روی سرور پیدا نشد (کد ۴۰۴). آدرس سرویس را در تنظیمات بررسی کنید.";
+    if(status==401||status==403)return "دسترسی به سرویس ارتباطی تأیید نشد. اگر گوشی قبلاً ثبت شده، تنظیمات اتصال را بررسی کنید.";
+    if(status==429)return "درخواست‌های زیادی به سرور ارسال شده است. کمی بعد دوباره تلاش کنید.";
+    if(status>=500)return "سرویس ارتباطی روی سرور با مشکل روبه‌رو است (کد "+status+"). با مدیر سرور تماس بگیرید.";
+    if(value.contains("unknown device"))return "شناسه این گوشی در سرویس ارتباطی پیدا نشد. وضعیت ثبت دستگاه را بررسی کنید.";
+    if(value.contains("unauthorized")||value.contains("credential"))return "اعتبار اتصال دستگاه تأیید نشد. تنظیمات اتصال را بررسی کنید.";
+    if(value.contains("pairing"))return "درخواست اتصال افزونه پیدا نشد یا مهلت تأیید آن تمام شده است.";
+    if(value.contains("invalid json"))return "سرور اطلاعات ارسالی را نپذیرفت. نسخه سرویس ارتباطی نیاز به بررسی دارد.";
+    if(value.contains("storage")||value.contains("database"))return "فضای ذخیره‌سازی سرویس ارتباطی روی سرور در دسترس نیست.";
+    return "درخواست توسط سرویس ارتباطی پذیرفته نشد"+(status>0?" (کد "+status+")":"")+". لطفاً تنظیمات سرور را بررسی کنید.";
   }
+  static String humanError(Throwable error){
+    if(error==null)return "خطای نامشخص رخ داد. لطفاً دوباره تلاش کنید.";
+    Throwable e=error;
+    while(e!=null){
+      if(e instanceof java.net.UnknownHostException)return "آدرس سرور پیدا نشد. اتصال اینترنت و آدرس سرویس را بررسی کنید.";
+      if(e instanceof java.net.SocketTimeoutException)return "پاسخ سرور بیش از حد طول کشید. اینترنت یا وضعیت سرور را بررسی کنید.";
+      if(e instanceof java.net.ConnectException)return "ارتباط با سرور برقرار نشد. ممکن است سرویس در دسترس نباشد.";
+      if(e instanceof javax.net.ssl.SSLException)return "اتصال امن به سرور برقرار نشد. گواهی امنیتی HTTPS را بررسی کنید.";
+      e=e.getCause();
+    }
+    String msg=error.getMessage()==null?"":error.getMessage();
+    String low=msg.toLowerCase(java.util.Locale.ROOT);
+    if(low.contains("<!doctype")||low.contains("<html")||low.contains("jsonobject")||low.contains("jsonexception")||low.contains("unexpected character"))
+      return "سرور به‌جای اطلاعات مورد انتظار، یک صفحه وب فرستاده است. احتمالاً سرویس ارتباطی تیپاکس روی این آدرس نصب یا فعال نیست.";
+    if(low.contains("connection refused"))return "سرور اتصال را نپذیرفت. وضعیت سرویس ارتباطی را بررسی کنید.";
+    if(low.contains("unable to resolve host"))return "آدرس سرور پیدا نشد. اتصال اینترنت را بررسی کنید.";
+    if(low.contains("failed to connect"))return "ارتباط با سرور برقرار نشد. لطفاً اتصال اینترنت و سرویس را بررسی کنید.";
+    if(error instanceof org.json.JSONException)return "اطلاعات دریافتی از سرور معتبر نیست. سرویس ارتباطی نیاز به بررسی دارد.";
+    if(msg.matches("(?s).*[؀-ۿ].*"))return msg;
+    return "عملیات انجام نشد. اتصال اینترنت و تنظیمات سرویس ارتباطی را بررسی کنید.";
+  }
+  static JSONObject call(Context c, JSONObject data) throws Exception {
+    URL url=new URL(base(c));
+    if(!"https".equalsIgnoreCase(url.getProtocol()))throw new IllegalArgumentException("اتصال فقط از طریق HTTPS مجاز است.");
+    HttpURLConnection x=(HttpURLConnection)url.openConnection();
+    x.setConnectTimeout(12000);
+    x.setReadTimeout(20000);
+    x.setRequestMethod("POST");
+    x.setDoOutput(true);
+    x.setRequestProperty("Content-Type","application/json; charset=utf-8");
+    x.setRequestProperty("Accept","application/json");
+    try {
+      byte[] payload=data.toString().getBytes(StandardCharsets.UTF_8);
+      try(OutputStream out=x.getOutputStream()){out.write(payload);}
+      int status=x.getResponseCode();
+      InputStream raw=status>=200&&status<300?x.getInputStream():x.getErrorStream();
+      if(raw==null)throw new Exception("سرور پاسخی برنگرداند (کد "+status+").");
+      byte[] bytes;
+      try(InputStream is=raw){bytes=is.readNBytes(262145);}
+      if(bytes.length>262144)throw new Exception("پاسخ دریافتی از سرور بیش از حد بزرگ است و با سرویس ارتباطی سازگار نیست.");
+      String content=new String(bytes,StandardCharsets.UTF_8).trim();
+      if(status==404||status==401||status==403||status==429||status>=500)
+        throw new Exception(serverError("",status));
+      if(content.isEmpty())throw new Exception("سرور پاسخ خالی برگرداند. سرویس ارتباطی تیپاکس را بررسی کنید.");
+      if(content.startsWith("<")||content.toLowerCase(java.util.Locale.ROOT).startsWith("<!doctype"))
+        throw new Exception("سرور به‌جای اطلاعات مورد انتظار، صفحه وب فرستاده است. احتمالاً فایل سرویس ارتباطی تیپاکس روی این آدرس نصب یا فعال نیست.");
+      JSONObject parsed;
+      try{parsed=new JSONObject(content);}
+      catch(org.json.JSONException ex){
+        throw new Exception("پاسخ سرور معتبر نیست و با فرمت ارتباطی برنامه هماهنگی ندارد. تنظیمات سرویس ارتباطی را بررسی کنید.");
+      }
+      if(!parsed.optBoolean("ok",false))
+        throw new Exception(serverError(parsed.optString("error",""),status));
+      if(status<200||status>=300)throw new Exception(serverError("",status));
+      return parsed;
+    }finally{x.disconnect();}
+  }
+
   public static JSONObject sync(Context c) throws Exception {
     SharedPreferences p=prefs(c);
     String id=p.getString("device_id","");

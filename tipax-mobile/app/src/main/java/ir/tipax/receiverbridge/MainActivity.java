@@ -147,14 +147,14 @@ public class MainActivity extends Activity {
   void sync(boolean showInfo){new Thread(()->{try{JSONObject res=SyncCore.sync(this);runOnUiThread(()->{
       if(showInfo)toast(res.optInt("new_jobs")+" لیست جدید دریافت شد");if(currentJob==-1)showHome();
       JSONArray p=res.optJSONArray("pairs");if(p!=null && p.length()>0)showPairRequests(p);
-    });}catch(Exception e){if(showInfo)runOnUiThread(()->dialog("خطا در اتصال",e.getMessage()));}
+    });}catch(Exception e){if(showInfo)runOnUiThread(()->dialog("خطا در اتصال",SyncCore.humanError(e)));}
     }).start();}
   void showPairRequests(JSONArray arr){JSONObject one=arr.optJSONObject(0);if(one==null)return;
     String pairId=one.optString("id");String label=one.optString("label","افزونه جدید");
     new AlertDialog.Builder(this).setTitle("درخواست اتصال افزونه").setMessage("آیا اتصال «"+label+"» به این گوشی را تأیید می‌کنی؟")
       .setPositiveButton("تأیید", (d,w)->approve(pairId,true)).setNegativeButton("رد", (d,w)->approve(pairId,false)).show();}
   void approve(String id,boolean value){new Thread(()->{try{SyncCore.approve(this,id,value);runOnUiThread(()->toast(value?"اتصال تأیید شد":"اتصال رد شد"));}
-    catch(Exception e){runOnUiThread(()->dialog("خطا",e.getMessage()));}}).start();}
+    catch(Exception e){runOnUiThread(()->dialog("خطا",SyncCore.humanError(e)));}}).start();}
   void settings(){init("تنظیمات اتصال");LinearLayout c=card(body);
     add(c,label("شناسه اختصاصی دستگاه",17,true,DARK));
     String id=SyncCore.prefs(this).getString("device_id","در انتظار ثبت");
@@ -293,7 +293,7 @@ public class MainActivity extends Activity {
           delivered.add(PendingIntent.getBroadcast(this,request+k+1000,di,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE));
         }
         manager.sendMultipartTextMessage(phone,null,parts,sent,delivered);scheduled++;
-      }catch(Exception e){try{statuses.put(key,new JSONObject().put("phone",phone).put("name",r.optString("name")).put("status","ناموفق").put("error",e.getMessage()));}catch(Exception ignored){}}
+      }catch(Exception e){try{statuses.put(key,new JSONObject().put("phone",phone).put("name",r.optString("name")).put("status","ناموفق").put("error",SyncCore.humanError(e)));}catch(Exception ignored){}}
     }
     SyncCore.prefs(this).edit().putString("statuses",statuses.toString()).apply();
     toast(scheduled+" پیامک به سرویس ارسال گوشی سپرده شد؛ گزارش را بررسی کن");showJob(currentJob);
@@ -364,7 +364,7 @@ public class MainActivity extends Activity {
     LinearLayout note=card(body);add(note,label("تأیید ارسال از گوشی به معنی تحویل قطعی پیامک به مخاطب نیست.",12,false,MUTED));
   }
   void toast(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
-  void dialog(String t,String m){new AlertDialog.Builder(this).setTitle(t).setMessage(m).setPositiveButton("باشه",null).show();}
+  void dialog(String t,String m){String message=SyncCore.humanError(new Exception(m));new AlertDialog.Builder(this).setTitle(t).setMessage(message).setPositiveButton("باشه",null).show();}
   @Override public void onRequestPermissionsResult(int req,String[] permissions,int[] result){super.onRequestPermissionsResult(req,permissions,result);
     if(result.length==0||result[0]!=PackageManager.PERMISSION_GRANTED){toast("مجوز لازم تأیید نشد");return;}
     if(req==REQ_SMS)sendSms();else if(req==REQ_CONTACTS)saveContacts();
